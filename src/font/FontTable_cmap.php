@@ -329,9 +329,27 @@ class FontTable_cmap extends FontTable
     /**
      * restituisce la posizione del carattere richiesto o 0 se il carattere non è presente
      */
-    public function getCharPosition(string $string, ?string $encoding = null): int
+    public function getCharPosition(string $string, ?string $encoding = 'UTF-8'): int
     {
         $ord = mb_ord($string, $encoding);
         return $this->unicodeCharMap[$ord] ?? 0;
+    }
+
+    /**
+     * restituisce il carattere che viene rappresentato dal glifo alla posizione passata
+     */
+    public function getGIDToUTF8Map(?array $gid): array
+    {
+        $rev = array_flip($this->unicodeCharMap);
+        $ret = [];
+        if ($gid) {
+            foreach ($gid as $id => $idx) {
+                $ret[$id] = mb_chr($rev[$idx], 'UTF-8') ?? '';
+            }
+        } else {
+            foreach ($rev as $id => $ord)
+                $ret[$id] = mb_chr($ord, 'UTF-8') ?? '';
+        }
+        return $ret;
     }
 }

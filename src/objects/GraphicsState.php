@@ -133,12 +133,12 @@ class GraphicsState
             $len = count($text);
             for($i=0; $i<$len; ++$i) {
                 if (is_string($text[$i]))
-                    $text[$i] = $this->text_state->Tf->decodeString($text[$i], $this->text_state->encoding);
+                    $text[$i] = $this->text_state->fontDict->decodeString($text[$i]);
             }
             return $text;
         }
 
-        return $this->text_state->Tf->decodeString($text, $this->text_state->encoding);
+        return $this->text_state->fontDict->decodeString($text);
     }
 
     public function processText(string $text): array

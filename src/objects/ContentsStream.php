@@ -123,11 +123,7 @@ class ContentsStream extends Stream
     protected GraphicsState $graphicsState;
     protected ResourcesDictionary $resources;
 
-
-
-
     public bool $needContents = false;
-
 
     public function __construct(InternalState $internalState, ?PDFObjectDictionary $src = null, ?IResourcesWriter $resourcesWriter = null, ?GraphicsState $graphicsState = null, ?ResourcesDictionary $resources = null)
     {
@@ -250,9 +246,8 @@ class ContentsStream extends Stream
                             if (!$this->resources->Font)
                                 throw new PDFException('invalid pdf: resources has no font dictionary');
                             $fontName = $p['font']->getValue();
-                            $font = $this->resources->Font->$fontName;
-                            $this->graphicsState->text_state->Tf = $this->resourcesWriter->addFont($font);
-                            $this->graphicsState->text_state->encoding = $font->Encoding;
+                            $this->graphicsState->text_state->fontDict = $this->resources->Font->$fontName;
+                            $this->graphicsState->text_state->Tf = $this->resourcesWriter->addFont($this->graphicsState->text_state->fontDict);
                             $p['font']->setValue($this->graphicsState->text_state->Tf);
                         } else if ($value == 'setMatrix') {
                             switch ($state) {
@@ -318,8 +313,8 @@ class ContentsStream extends Stream
 
     public function AppendFontOperator(InternalFont $font, float $size): void
     {
+        $this->graphicsState->text_state->fontDict = null;
         $this->graphicsState->text_state->Tf = $font;
-        $this->graphicsState->text_state->encoding = null;
         $f = new Entry($this->internalState, [Entry::INTERNAL_FONT => true], true, 1000, 999999);
         $f->setValue($this->resourcesWriter->addFont($font));
 
@@ -376,7 +371,7 @@ class ContentsStream extends Stream
                 $len = count($a);
                 $n = [];
                 for ($i = 0; $i < $len; ++$i) {
-                        $n[] = is_string($a[$i]) ? $op['font']->encodeString($a[$i]) : $a[$i];
+                    $n[] = is_string($a[$i]) ? $op['font']->encodeString($a[$i]) : $a[$i];
                 }
                 $t = new Entry($this->internalState, [Entry::ARRAY => [ContentsStream_TextArray::class => true]], true, 1000, 999999);
                 $t->setValue(new ContentsStream_TextArray($this->internalState, $n));

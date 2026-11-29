@@ -18,6 +18,5 @@ class GraphicsState_TextState
     public float $Trise = 0;         // Text rise (unscaled text space units)
     public bool $Tk = true;          // Text knockout (PDF 1.4)
 
-    public EncodingDictionary|string|null      $encoding = null;
-    public ?FontDictionary_ToUnicodeCMapStream $toUnicode = null;
+    public ?FontDictionary $fontDict = null;
 }

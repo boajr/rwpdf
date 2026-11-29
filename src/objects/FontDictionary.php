@@ -10,9 +10,12 @@ use Boajr\PDF\PDFException;
  * Classe che rappresenta un font dictionary come specificato nel file ISO_32000-2-2020_sponsored.pdf
  * 
  * I riferimenti sono per i vari subtype sono:
- * - Type 0: pagina 341
- * - Type 1: pagina 313
- * 
+ * - Type 0         - pagina 341
+ *   - CIDFontType0 - 
+ *   - CIDFontType2 - 
+ * - Type 1         - pagina 313
+ *   - MMType1      - pagina 315 (Multiple master fonts)
+ *   - TrueType     - pagina 316 (TrueType fonts)
  * 
  * 
  * 
@@ -25,6 +28,12 @@ use Boajr\PDF\PDFException;
  */
 class FontDictionary extends BaseDictionary
 {
+    private ?InternalFont $internalFont = null;
+    private bool $oneByteFont = true;
+    private ?array $decodingMap = null;
+    private bool $isSymbolic = false;
+
+
     private function setSubType(string $subType)
     {
         $this->entryList = [];
@@ -32,13 +41,13 @@ class FontDictionary extends BaseDictionary
         $this->addEntry('Type', Entry::NAME, true, true, 1000);
 
         switch ($subType) {
-            //case 'Type0': // pagina 340 del pdf 2.0
-            //    $this->addEntry('Subtype', Entry::NAME, true, true, 1002);
-            //    $this->addEntry('BaseFont', Entry::NAME, true, true, 1000);
-            //    $this->addEntry('Encoding', [Entry::NAME, Entry::STREAM => 'Font_CMapStream'], true, [Entry::NAME => true, Entry::STREAM => false], 1000);
-            //    $this->addEntry('DescendantFonts', [Entry::ARRAY => 'Font_DescendantFontsArray'], true, true, 1000);
-            //    $this->addEntry('ToUnicode', [Entry::STREAM => 'Font_CMapStream'], false, false, 1002);
-            //    break;
+            case 'Type0':   // il Type0 esiste dal pdf 1.2, per questo ho messo 1002 come versione minima di tutto
+                $this->addEntry('Subtype', Entry::NAME, true, true, 1002);
+                $this->addEntry('BaseFont', Entry::NAME, true, true, 1002);
+                $this->addEntry('Encoding', [Entry::DICTIONARY => EncodingStream::class, Entry::NAME], false, [Entry::STREAM => false, Entry::NAME => true], 1002);
+                $this->addEntry('DescendantFonts', [Entry::ARRAY => FontDictionary_DescendantFontsArray::class], true, true, 1002);
+                $this->addEntry('ToUnicode', [Entry::STREAM => FontDictionary_ToUnicodeCMapStream::class], false, false, 1002);
+                return;
 
             case 'Type1':
             case 'MMType1':
@@ -70,21 +79,21 @@ class FontDictionary extends BaseDictionary
                 //    $this->addEntry('ToUnicode', [Entry::STREAM => 'Font_CMapStream'], false, false, 1002);
                 //    break;
 
-                //case 'CIDFontType0':
-                //case 'CIDFontType2':
-                //    $this->addEntry('Subtype', Entry::NAME, true, true, 1002);
-                //    $this->addEntry('BaseFont', Entry::NAME, true, true, 1000);
-                //    $this->addEntry('CIDSystemInfo', [Entry::DICTIONARY => 'Font_CIDSystemInfoDictionary'], true, true, 1000);
-                //    $this->addEntry('FontDescriptor', [Entry::DICTIONARY => 'FontDescriptorDictionary'], true, false, 1000);
-                //    $this->addEntry('DW', Entry::NUMBER, false, true, 1000);
-                //    $this->addEntry('W', [Entry::ARRAY => 'Font_CIDWidthsArray'], false, true, 1000);
-                //    //$this->addEntry('DW2', Entry::ARRAY, false, true, 1000);
-                //    //$this->addEntry('W2', Entry::ARRAY, false, true, 1000);
-                //    $this->addEntry('CIDToGIDMap', [Entry::NAME, Entry::STREAM => 'Font_CIDToGIDMapStream'], false, [Entry::NAME => true, Entry::STREAM => false], 1000);
-                //    break;
+            case 'CIDFontType0':   // il CIDFontType0 esiste dal pdf 1.2, per questo ho messo 1002 come versione minima di tutto
+            case 'CIDFontType2':   // il CIDFontType2 esiste dal pdf 1.2, per questo ho messo 1002 come versione minima di tutto
+                $this->addEntry('Subtype', Entry::NAME, true, true, 1002);
+                $this->addEntry('BaseFont', Entry::NAME, true, true, 1002);
+                $this->addEntry('CIDSystemInfo', [Entry::DICTIONARY => FontDictionary_CIDSystemInfoDictionary::class], true, true, 1002);
+                $this->addEntry('FontDescriptor', [Entry::DICTIONARY => FontDescriptorDictionary::class], true, false, 1002);
+                $this->addEntry('DW', Entry::NUMBER, false, true, 1002);
+                $this->addEntry('W', [Entry::ARRAY => FontDictionary_CIDWidthsArray::class], false, true, 1002);
+                //$this->addEntry('DW2', Entry::ARRAY, false, true, 1002);
+                //$this->addEntry('W2', Entry::ARRAY, false, true, 1002);
+                $this->addEntry('CIDToGIDMap', [Entry::STREAM => FontDictionary_CIDToGIDMapStream::class, Entry::NAME], false, [Entry::STREAM => false, Entry::NAME => true], 1002);
+                return;
         }
 
-        throw new PDFException('unknown font SubType');
+        throw new PDFException('unknown font SubType: ' . $subType);
     }
 
     public function __construct(InternalState $internalState, PDFObjectDictionary|string $src)
@@ -101,40 +110,91 @@ class FontDictionary extends BaseDictionary
         }
     }
 
-    public function appendObject(array &$objs, bool $inline): int
-    {
-        $ver = parent::appendObject($objs, $inline);
-        echo $ver . PHP_EOL;
-        echo 'TODO: la versione del pdf dipende dal tipo di font che viene incluso.' . PHP_EOL;
-        return $ver;
-    }
-
-    private ?InternalFont $internalFont = null;
-
     public function toInternalFont(): InternalFont
     {
-        echo '***** To internalFont' . PHP_EOL;
         if (!$this->internalFont) {
+
+            echo '***** To internalFont' . PHP_EOL;
+            
             switch ($this->Subtype) {
-                case 'Type1':
-                case 'MMType1':
-                    if (InternalFont::isStandard14Font($this->BaseFont))
-                        $this->internalFont = InternalFont::createStandard14Font($this->internalState, $this->BaseFont);
+                case 'Type0':
+                    if (!$this->DescendantFonts || count($this->DescendantFonts) <= 0)
+                        throw new PDFException('A Type0 font needs a descendant font.');
+
+                    $this->oneByteFont = false;
+
+                    $df = $this->DescendantFonts[0];
+                    if ($df->Subtype == 'CIDFontType0') {
+                        throw new PDFException('***** TODO: gestione dei CIDFontType0. *****');
+                    } elseif ($df->Subtype == 'CIDFontType2') {
+                        $fontFile = $df->FontDescriptor->FontFile2 ?: $df->FontDescriptor->FontFile3;
+                        $font = $fontFile->getFontObject($this);
+
+                        // creo la mappa per convertire i glifi in caratteri utf-8
+                        if ($df->CIDToGIDMap instanceof FontDictionary_CIDToGIDMapStream) {
+                            $this->decodingMap = $df->CIDToGIDMap->getCIDToUTF8Map($font);
+                        } else {
+                        $this->decodingMap = $font->readTable('cmap')->getGIDToUTF8Map();
+                        }
+
+                        $this->internalFont = InternalFont::createFromEmbedded($this->internalState, $font);
+                    }
+
+                    unset($this->Encoding);
+                    unset($this->DescendantFonts);
+                    unset($this->ToUnicode);
                     break;
 
+                case 'Type1':
+                case 'MMType1':
                 case 'TrueType':
-                    $fontFile = $this->FontDescriptor->FontFile2 ?: $this->FontDescriptor->FontFile3;
+                    $this->oneByteFont = true;
 
-                    //print_r($this->FontDescriptor);
+                    if ($this->Subtype !== 'TrueType') {
+                        if (InternalFont::isStandard14Font($this->BaseFont)) {
+                            $this->internalFont = InternalFont::createStandard14Font($this->internalState, $this->BaseFont);
+                            $this->isSymbolic = in_array($this->BaseFont, ['Symbol', 'ZapfDingbats']);
+                        } else {
+                            if (!$this->FontDescriptor)
+                                throw new PDFException('A non standard 14 font needs a FontDescription dictionary.');
+                            throw new PDFException('***** TODO: gestire i font Type1 non standard 14. *****');
+                        }
+                    } else {
+                        if (!$this->FontDescriptor)
+                            throw new PDFException('A TrueType font needs a FontDescription dictionary.');
+                        $fontFile = $this->FontDescriptor->FontFile2 ?: $this->FontDescriptor->FontFile3;
+                        $this->internalFont = InternalFont::createFromEmbedded($this->internalState, $fontFile->getFontObject($this));
 
-                    $this->internalFont = InternalFont::createFromFile($this->internalState, $fontFile->getFontObject($this));
+                        $this->isSymbolic = ($this->FontDescriptor->Flags & 4) != 0;
+                    }
+
+                    if (!$this->isSymbolic)
+                        $this->decodingMap = $this->Encoding instanceof EncodingDictionary ?
+                            $this->Encoding->getDecodingArray() : (EncodingDictionary::decodeOneByte[$this->Encoding ?: 'StandardEncoding']);
+
+                    unset($this->Widths);
+                    unset($this->FontDescriptor);
+                    unset($this->Encoding);
+                    unset($this->ToUnicode);
                     break;
             }
         }
 
         if (!$this->internalFont)
-            throw new PDFException('***** BISOGNA CREARE L\'InternalFont *****');
+            throw new PDFException('***** TODO: manca la gestione dei font ' . $this->Subtype . ' *****');
 
         return $this->internalFont;
+    }
+
+    public function decodeString(string $text): string
+    {
+        // se la stringa è una stringa di simboli, non converto nulla
+        if ($this->isSymbolic)
+            return $this->toInternalFont()->addUsedChars($text);
+
+        if ($this->oneByteFont)
+            return $this->toInternalFont()->decodeOneByte($text, $this->decodingMap);
+
+        return $this->toInternalFont()->decodeTwoByte($text, $this->decodingMap);
     }
 }

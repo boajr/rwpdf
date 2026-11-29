@@ -18,6 +18,12 @@ use Throwable;
 
 class PDF implements Stringable
 {
+    public static bool $NoUnexpectedEntryError = true;
+    public static bool $NoCantEmbedFontError = true;
+    public static bool $NoFontShrink = false;
+    public static bool $ForceFontShrink = false;
+
+
     public const CAP_BUTT = 0;
     public const CAP_ROUND = 1;
     public const CAP_SQUARE = 2;

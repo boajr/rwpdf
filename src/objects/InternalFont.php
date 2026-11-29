@@ -3,6 +3,7 @@
 namespace Boajr\PDF\Objects;
 
 use Boajr\PDF\font\Font;
+use Boajr\PDF\PDF;
 use Boajr\PDF\PDFException;
 
 
@@ -51,9 +52,14 @@ class InternalFont
 
     static public function createFromFile(InternalState $internalState, Font $font): InternalFont
     {
-        //if ($font->embeddable != Font::EMBEDDABLE_FULL)
-        //    throw new PDFException('La licenza del font non permette l\'utilizzo in un pdf.');
+        if (!PDF::$NoUnexpectedEntryError && $font->embeddable != Font::EMBEDDABLE_FULL)
+            throw new PDFException('La licenza del font non permette l\'utilizzo in un pdf.');
 
+        return static::createFromEmbedded($internalState, $font);
+    }
+
+    static public function createFromEmbedded(InternalState $internalState, Font $font): InternalFont
+    {
         return new static($internalState, $font->fontDescriptorData->FontName, [
             $font->family,
             $font->style == 'normal' ? 'n' : 'i',
@@ -133,7 +139,7 @@ class InternalFont
                         default => $this->encoding
                     };
                 if ($this->encoding == 'MacRomanEncoding') {
-                    echo 'TODO: aggiungere il ToUnicode per le legature se presenti.' . PHP_EOL;
+                    echo '***** TODO: aggiungere il ToUnicode per le legature se presenti. *****' . PHP_EOL;
                     /*
 /CIDInit /ProcSet findresource begin
 12 dict begin
@@ -182,25 +188,66 @@ end
                         $this->tmpFD->Widths[] = $w ?: $this->font->fontDescriptorData->MissingWidth;
                     }
                 } else {
-                    throw new PDFException('TODO: aggiungere l\'array delle larhezze per i SYMBOLIC.');
+                    throw new PDFException('***** TODO: aggiungere l\'array delle larghezze per i SYMBOLIC. *****');
                 }
 
                 $this->tmpFD->FontDescriptor = new FontDescriptorDictionary($this->internalState, $this->font->fontDescriptorData);
 
                 // devo aggiungere lo stream del font al FontDescriptor
                 if ($this->font->isTrueType()) {
-                    $this->tmpFD->FontDescriptor->FontFile2 = new FontDescriptorDictionary_ProgramStream($this->internalState, FontDescriptorDictionary_ProgramStream::TrueType, $this->font->toFile($this->usedChars));
+                    $this->tmpFD->FontDescriptor->FontFile2 = new FontDescriptorDictionary_ProgramStream($this->internalState, FontDescriptorDictionary_ProgramStream::TrueType, $this->font->toFile($this->canShrink() ? $this->usedChars : null));
                     $ver = 1001;
                 } else {
-            throw new PDFException('TODO: gestire i font OpenType ecc...');
+                    throw new PDFException('***** TODO: gestire i font OpenType ecc... *****');
                 }
             }
-
-            $ret = $this->tmpFD->appendObject($objs, $inline);
-            return $ret > $ver ? $ret : $ver;
         } else {
-            throw new PDFException('TODO: gestire gli encoding non a 8bit.');
+            // creo il font Type0
+            $this->tmpFD = new FontDictionary($this->internalState, 'Type0');
+            $this->tmpFD->Name = $this->resourceName;
+            $this->tmpFD->BaseFont = $this->postScriptName;
+            $this->tmpFD->Encoding = $this->encoding;
+            $this->tmpFD->DescendantFonts = new FontDictionary_DescendantFontsArray($this->internalState);
+            //$this->tmpFD->DescendantFonts[] = $this->font->isTrueType() ? $this->createCIDFontType2() : $this->createCIDFontType0();
+
+            if ($this->font->isTrueType()) {
+                $fd = new FontDictionary($this->internalState, 'CIDFontType2');
+                $fd->BaseFont = $this->postScriptName;
+                $fd->CIDSystemInfo = new FontDictionary_CIDSystemInfoDictionary($this->internalState);
+                $fd->FontDescriptor = new FontDescriptorDictionary($this->internalState, $this->font->fontDescriptorData);
+                $fd->DW = $this->font->fontDescriptorData->MissingWidth;
+                $fd->W = new FontDictionary_CIDWidthsArray($this->internalState, $this->usedChars, $this->font);
+
+                //$fd->DW2=
+                //$fd->W2=
+                $fd->CIDToGIDMap = 'Identity';
+
+                $fd->FontDescriptor->FontFile2 = new FontDescriptorDictionary_ProgramStream($this->internalState, FontDescriptorDictionary_ProgramStream::TrueType, $this->font->toFile($this->canShrink() ? $this->usedChars : null));
+                $ver = 1003;
+            } else {
+
+
+
+                throw new PDFException('***** TODO: creare una struttura FontDictionary per utilizzare un CFF. *****');
+            }
+
+            $this->tmpFD->DescendantFonts[] = $fd;
+            $this->tmpFD->ToUnicode = $this->createUnicodeMap();
         }
+
+        $ret = $this->tmpFD->appendObject($objs, $inline);
+        return $ret > $ver ? $ret : $ver;
+    }
+
+    private function canShrink(): bool
+    {
+        return PDF::$ForceFontShrink || (!PDF::$NoFontShrink && $this->font->shrinkable);
+    }
+
+    private function createUnicodeMap(): ?FontDictionary_ToUnicodeCMapStream
+    {
+        echo '***** TODO: aggiungere il ToUnicode. *****' . PHP_EOL;
+        return null;
     }
 
     // restituisce qualcosa del tipo F1
@@ -220,13 +267,16 @@ end
     // restituisce un array contenete il testo da inserire nel PDF e la lunghezza del testo stesso
     public function processText(string $text): array
     {
+        // ad ogni carattere che aggiungo posso dover modificare l'encoding di
+        // uscita
+        $this->encoding = null;
+
         echo 'TODO: misurare la lunghezza del testo e processare i vari possibili scostamenti di testo' . PHP_EOL;
         $t = $text;
         $w = 1000;
 
         foreach (mb_str_split($text) as $char)
             $this->usedChars[$char] = true;
-
 
         return [$t, $w];
     }
@@ -252,8 +302,23 @@ end
         return [-100 / 1000, 50 / 1000];
     }
 
-    private function decode8(string $text, array $conversion): string
+    public function addUsedChars(string $text): string
     {
+        // ad ogni carattere che aggiungo posso dover modificare l'encoding di
+        // uscita
+        $this->encoding = null;
+
+        foreach (str_split($text) as $char)
+            $this->usedChars[$char] = true;
+        return $text;
+    }
+
+    public function decodeOneByte(string $text, array $conversion): string
+    {
+        // ad ogni carattere che aggiungo posso dover modificare l'encoding di
+        // uscita
+        $this->encoding = null;
+
         // la stringa che viene passata a questa funzione è sempre a 8 bit
         $len = strlen($text);
         $out = '';
@@ -266,46 +331,56 @@ end
         return $out;
     }
 
-    public function decodeString(string $text, EncodingDictionary|string|null $encoding): string
+    public function decodeTwoByte(string $text, array $conversion): string
     {
         // ad ogni carattere che aggiungo posso dover modificare l'encoding di
         // uscita
         $this->encoding = null;
 
-        // se la stringa è una stringa di simboli, non converto nulla
-        if ($this->symbolicFont)
-            return $text;
-
-        // se non ho un encoding vuol dire che è un aggiunta di testo da codice
-        // (UTF-8) oppure è un font Type1 o un TrueType, quindi ho una stringa
-        // a singolo byte da mappare.
-        if (!$encoding) {
-            // se la stringa è UTF-8 o ASCII (l'ascii è un sottoinsieme di
-            // utf-8), la restituisco così com'è
-            if (mb_check_encoding($text, 'UTF-8')) {
-                foreach (mb_str_split($text) as $char)
-                    $this->usedChars[$char] = true;
-                return $text;
-            }
-
-            // altrimenti assegno un encoding di default
-            $encoding = 'StandardEncoding';
+        // la stringa che viene passata a questa funzione è sempre a 16 bit
+        $i = 0;
+        $len = strlen($text);
+        $out = '';
+        while ($i < $len) {
+            $c = $conversion[(ord($text[$i++]) << 8) + ord($text[$i++])] ?? '?';
+            $out .= $c;
+            $this->usedChars[$c] = true;
         }
 
-        if ($encoding instanceof EncodingDictionary)
-            return $this->decode8($text, $encoding->getDecodingArray());
-
-        //if ($encoding instanceof EncodingStream)
-        //    return ???
-
-        if (array_key_exists($encoding, EncodingDictionary::decodeOneByte))
-            return $this->decode8($text, EncodingDictionary::decodeOneByte[$encoding]);
-
-        throw new PDFException('TODO: gestire gli altri encoding (' . $encoding . ').');
+        return $out;
     }
+
+    /*
+    public function convertiOttimizzato(string $text): string {
+    // 1. Sostituisce i caratteri definiti. 
+    // Nota: strtr lascia invariati i caratteri non trovati nella mappa
+    $out = strtr($text, $this->conversion);
+    
+    // 2. Se vuoi mantenere la logica del punto di domanda '?' per i caratteri non mappati:
+    // (Opzionale: rimuovi questa riga se preferisci che i caratteri non mappati rimangano intatti)
+    $out = preg_replace('/[^' . preg_quote(implode('', $this->conversion), '/') . ']/', '?', $out);
+
+    // 3. Ottiene i caratteri unici utilizzati in un colpo solo
+    if ($out !== '') {
+        $chars = str_split($out);
+        $this->usedChars += array_fill_keys($chars, true);
+    }
+
+    return $out;
+}
+*/
+
+
+
 
     private function calcolaEncoding()
     {
+
+print implode('', array_keys($this->usedChars)) . PHP_EOL;
+
+
+
+
         // se il font contiene symboli, non converto nulla
         if ($this->symbolicFont) {
             $this->encoding = 'SYMBOLIC';
@@ -348,13 +423,14 @@ end
                 $ok = true;
                 $this->firstChar = 255;
                 $this->lastChar = 0;
-                foreach ($this->usedChars as $ch => $x) {
+                foreach ($this->usedChars as $ch => &$x) {
                     if (!array_key_exists($ch, $encChars)) {
                         $ok = false;
                         break;
                     }
 
-                    $ord = ord($encChars[$ch]);
+                    $x = $encChars[$ch];
+                    $ord = ord($x);
 
                     if ($this->firstChar > $ord)
                         $this->firstChar = $ord;
@@ -395,19 +471,91 @@ end
             }
         }
 
-        echo 'TODO: verificare che posso convertire tutti i caratteri in UTF-16BE' . PHP_EOL;
+        if ($numChars > 35534)
+            throw new PDFException('Un encoding non può rappresentare più di 65534 caratteri.');
 
-        $this->encoding = 'UTF-16BE';
+        // ad ogni carattere usato associo il corrispettivo utf-16 e traccio
+        // anche se il carattere è un surrogate pairs (utf16 a 4 byte)
+        //$fourBytes=[];
+        //foreach($this->usedChars as $k => &$v) {
+        //    $v = mb_convert_encoding($k, 'UTF-16BE', 'UTF-8');
+        //    if (strlen($v) === 4)
+        //$fourBytes[$k] = $v;
+        //}
+
+
+        // creo un array con tutti i caratteri UTF-8 che utilizzo
+        //$utf8 = array_keys($this->usedChars);
+
+        // creo il corrispondente array utf-16
+        //$utf16 = mb_convert_encoding($utf8, 'UTF-16BE', 'UTF-8');
+
+        // creo un array con tutti i surrogate pairs (utf16 a 4 byte)
+        //$fourBytes = array_filter($utf16, fn(string $char): bool => strlen($char) === 4);
+
+        // creo un array con in chiave tutti gli utf16 standard
+
+
+
+        // 1. Converti tutto l'array in byte grezzi UTF-16BE in un colpo solo
+        //$utf16 = array_combine($chars, mb_convert_encoding($chars, 'UTF-16BE', 'UTF-8'));
+
+        //array_map
+
+        //array_walk
+
+
+
+        //print_r($utf16);
+        //die;
+
+        /*
+// 2. Estrai i byte come numeri interi senza segno (Big Endian)
+$intArray = array_map(function (string $bytes): int {
+    // 'n' legge un intero a 16 bit Big Endian (2 byte)
+    // 'N' legge un intero a 32 bit Big Endian (4 byte, per le emoji)
+    $format = strlen($bytes) === 2 ? 'n' : 'N';
+    return unpack($format, $bytes)[1];
+}, $utf16Array);
+
+// 3. Crea l'array associativo finale
+$result = array_combine($chars, $intArray);
+
+print_r($result);
+
+$utf16_string = mb_convert_encoding($utf8_string, 'UTF-16', 'UTF-8');
+*/
+
+        // verifico se il font può essere ridotto
+        if ($this->canShrink()) {
+            print 'Posso shrinkare' . PHP_EOL;
+            ksort($this->usedChars);
+            $i = 0;
+            foreach ($this->usedChars as $ch => &$x) {
+                $x = ++$i;
+            };
+        } else {
+            // se il font non può essere ridotto, verifico che i glifi che mi servono siano tutti in posizione inferiore a 65536
+            print 'Non posso shrinkare' . PHP_EOL;
+            foreach ($this->usedChars as $ch => &$x) {
+                $idx = $this->font->getGlyphIndex($ch);
+                if ($idx >= 65536)
+                    throw new PDFException('Un glifo da stampare non è raggiungibile.');
+                $x = pack('n', $idx);
+            };
+        }
+
+        $this->encoding = 'Identity-H';
     }
 
-    private function encode8(string $text, array $conversion): string
-    {
-        // la stringa che viene passata a questa funzione è sempre utf8
-        $out = '';
-        foreach (mb_str_split($text) as $char)
-            $out .= $conversion[$char] ?? '?';
-        return $out;
-    }
+    //private function encodeOneByte(string $text, array $conversion): string
+    //{
+    //    // la stringa che viene passata a questa funzione è sempre utf8
+    //    $out = '';
+    //    foreach (mb_str_split($text) as $char)
+    //        $out .= $conversion[$char] ?? '?';
+    //    return $out;
+    //}
 
     public function encodeString(string $text): string
     {
@@ -418,9 +566,13 @@ end
         if ($this->encoding === 'ASCII' || $this->encoding === 'SYMBOLIC')
             return $text;
 
-        if (array_key_exists($this->encoding, static::encodeOneByte))
-            return $this->encode8($text, static::encodeOneByte[$this->encoding]);
+        //if (array_key_exists($this->encoding, static::encodeOneByte))
+        //    return $this->encodeOneByte($text, static::encodeOneByte[$this->encoding]);
+        //throw new PDFException('TODO: gestire la codifica UTF-16BE.');
 
-        throw new PDFException('TODO: gestire la codifica UTF16-BE.');
+        $out = '';
+        foreach (mb_str_split($text) as $char)
+            $out .= $this->usedChars[$char] ?? '?';
+        return $out;
     }
 }

@@ -5,13 +5,12 @@ namespace Boajr\PDF\Objects;
 use Boajr\PDF\Parser\IPDFObject;
 use Boajr\PDF\Parser\PDFObjectArray;
 use Boajr\PDF\Parser\PDFObjectDictionary;
+use Boajr\PDF\PDF;
 use Boajr\PDF\PDFException;
 
 
 class BaseDictionary implements IBaseObject
 {
-    public static bool $NoUnexpectedEntryError = true;
-
     protected InternalState $internalState;
 
     private int $objNumber = 0;
@@ -100,7 +99,7 @@ class BaseDictionary implements IBaseObject
 
         foreach ($src as $k => $v) {
             if (!isset($this->entryList[$k])) {
-                if (static::$NoUnexpectedEntryError) {
+                if (PDF::$NoUnexpectedEntryError) {
                     print "Unexpected entry '$k' in " . $this->dictionaryName() . '.' . PHP_EOL;
                     continue;
                 }

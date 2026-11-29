@@ -101,9 +101,11 @@ class Font
 
     public function __construct(string $file_or_data)
     {
-        if (is_file($file_or_data))
+        if (is_file($file_or_data)) {
             $this->file = @fopen($file_or_data, 'rb');
-        $this->end_of_file = filesize($file_or_data);
+            if ($this->file)
+                $this->end_of_file = @filesize($file_or_data);
+        }
         if (!$this->file) {
             $this->memory = $file_or_data;
             $this->end_of_file = strlen($file_or_data);
@@ -474,7 +476,7 @@ class Font
         //    return 2;
         //}
 
-        //$cff2 = $this->readTable('CFF');
+        //$cff2 = $this->readTable('CFF2');
         //if ($cff2) {
         //    return 3;
         //}
@@ -499,7 +501,7 @@ class Font
 
         $cff = $this->readTable('CFF ');
         if ($cff) {
-            die('OKKKKKK');
+            die('CFF ');
             return 2;
         }
 
@@ -566,11 +568,23 @@ class Font
             $ord = $cmap->getCharPosition($char);
             if ($ord) {
                 $hmtx = $this->readTable('hmtx');
-                $this->charWidths[$char] = $hmtx->getGlyphWidth($ord);
+                $this->charWidths[$char] = $hmtx ? round(1000 * $hmtx->getGlyphWidth($ord) / $this->unitsPerEm) : null;
             } else
                 $this->charWidths[$char] = null;
         }
         return $this->charWidths[$char];
+    }
+
+    public function getGlyphIndex(string $char): int
+    {
+        $cmap = $this->readTable('cmap');
+        return $cmap->getCharPosition($char);
+    }
+
+    public function getGlyphWidth(int $index): int
+    {
+        $hmtx = $this->readTable('hmtx');
+        return $hmtx ? round(1000 * $hmtx->getGlyphWidth($index) / $this->unitsPerEm) : 0;
     }
 
     public function isTrueType(): bool
@@ -581,7 +595,7 @@ class Font
     public function toFile(?array $usedChars = null): string
     {
 
-$usedChars = null;
+        $usedChars = null;
 
         // se non posso shrinkare il file o se devo tenere tutti i caratteri,
         // restituisco il file originale

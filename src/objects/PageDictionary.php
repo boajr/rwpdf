@@ -4,6 +4,7 @@ namespace Boajr\PDF\Objects;
 
 use Boajr\PDF\Parser\IPDFObject;
 use Boajr\PDF\Parser\PDFObjectDictionary;
+use Boajr\PDF\PDF;
 use Boajr\PDF\PDFException;
 
 
@@ -125,7 +126,7 @@ class PageDictionary extends BaseDictionary implements IResourcesWriter
                 continue;
 
             if (!isset($this->entryList[$k])) {
-                if (static::$NoUnexpectedEntryError) {
+                if (PDF::$NoUnexpectedEntryError) {
                     print "Unexpected entry '$k' in " . $this->dictionaryName() . '.' . PHP_EOL;
                     continue;
                 }

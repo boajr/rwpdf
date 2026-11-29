@@ -314,8 +314,14 @@ class Entry
             switch ($t) {
                 case self::ARRAY:
                     if (is_array($val)) {
-                        throw new EntrySetValueException('TODO: Array ancora da implementare!!!.');
-                    } else if (is_object($val)){
+                        $key = array_key_first($sub);
+                        $this->value_type = self::ARRAY;
+                        $this->value_inline = $sub[$key];
+                        $this->value = new $key($this->internalState);
+                        foreach ($val as $v)
+                            $this->value[] = $v;
+                        return;
+                    } else if (is_object($val)) {
                         $key = array_key_first($sub);
                         if (get_class($val) === $key) {
                             $this->value_type = self::ARRAY;
