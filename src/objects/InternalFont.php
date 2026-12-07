@@ -138,28 +138,22 @@ class InternalFont
                         'SYMBOLIC' => '',
                         default => $this->encoding
                     };
-                if ($this->encoding == 'MacRomanEncoding') {
-                    echo '***** TODO: aggiungere il ToUnicode per le legature se presenti. *****' . PHP_EOL;
-                    /*
-/CIDInit /ProcSet findresource begin
-12 dict begin
-begincmap
-/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def
-/臨界名 /ToUnicode-Ligatures def
-/CMapType 2 def
-1 begincodespacerange
-  <00> <FF>
-endcodespacerange
-2 beginbfrange
-  <92> <92> <00660069>  ; Mappa il byte 92 in "fi" (U+0066 U+0069)
-  <93> <93> <0066006C>  ; Mappa il byte 93 in "fl" (U+0066 U+006C)
-endbfrange
-endcmap
-CMapName currentdict /CMap defineresource pop
-end
-end
-*/
-                }
+
+                // se ho uno dei font che possono essere interpretati come legatura, aggiungo il toUnicode
+                //$toUni = [];
+                //foreach (['Æ', 'æ', 'Œ', 'œ', 'ﬁ', 'ﬂ'] as $c) {
+                //    if (array_key_exists($c, $this->usedChars))
+                //        $toUni[ord($this->usedChars[$c])] = match ($c) {
+                //            'ﬁ' => 'fi',
+                //            'ﬂ' => 'fl',
+                //            default => $c,
+                //        };
+                //}
+
+                //if (count($toUni)) {
+                //    $this->tmpFD->ToUnicode = new FontDictionary_ToUnicodeCMapStream($this->internalState, 1, 'Adobe-Identity-UCS', $toUni);
+                //}
+                $this->tmpFD->ToUnicode = new FontDictionary_ToUnicodeCMapStream($this->internalState, 1, $this->usedChars);
             }
 
             if (!$isStandard) {
@@ -232,7 +226,7 @@ end
             }
 
             $this->tmpFD->DescendantFonts[] = $fd;
-            $this->tmpFD->ToUnicode = $this->createUnicodeMap();
+            $this->tmpFD->ToUnicode = new FontDictionary_ToUnicodeCMapStream($this->internalState, 2, $this->usedChars);
         }
 
         $ret = $this->tmpFD->appendObject($objs, $inline);
@@ -242,12 +236,6 @@ end
     private function canShrink(): bool
     {
         return PDF::$ForceFontShrink || (!PDF::$NoFontShrink && $this->font->shrinkable);
-    }
-
-    private function createUnicodeMap(): ?FontDictionary_ToUnicodeCMapStream
-    {
-        echo '***** TODO: aggiungere il ToUnicode. *****' . PHP_EOL;
-        return null;
     }
 
     // restituisce qualcosa del tipo F1
@@ -350,37 +338,8 @@ end
         return $out;
     }
 
-    /*
-    public function convertiOttimizzato(string $text): string {
-    // 1. Sostituisce i caratteri definiti. 
-    // Nota: strtr lascia invariati i caratteri non trovati nella mappa
-    $out = strtr($text, $this->conversion);
-    
-    // 2. Se vuoi mantenere la logica del punto di domanda '?' per i caratteri non mappati:
-    // (Opzionale: rimuovi questa riga se preferisci che i caratteri non mappati rimangano intatti)
-    $out = preg_replace('/[^' . preg_quote(implode('', $this->conversion), '/') . ']/', '?', $out);
-
-    // 3. Ottiene i caratteri unici utilizzati in un colpo solo
-    if ($out !== '') {
-        $chars = str_split($out);
-        $this->usedChars += array_fill_keys($chars, true);
-    }
-
-    return $out;
-}
-*/
-
-
-
-
     private function calcolaEncoding()
     {
-
-print implode('', array_keys($this->usedChars)) . PHP_EOL;
-
-
-
-
         // se il font contiene symboli, non converto nulla
         if ($this->symbolicFont) {
             $this->encoding = 'SYMBOLIC';
@@ -474,66 +433,20 @@ print implode('', array_keys($this->usedChars)) . PHP_EOL;
         if ($numChars > 35534)
             throw new PDFException('Un encoding non può rappresentare più di 65534 caratteri.');
 
-        // ad ogni carattere usato associo il corrispettivo utf-16 e traccio
-        // anche se il carattere è un surrogate pairs (utf16 a 4 byte)
-        //$fourBytes=[];
-        //foreach($this->usedChars as $k => &$v) {
-        //    $v = mb_convert_encoding($k, 'UTF-16BE', 'UTF-8');
-        //    if (strlen($v) === 4)
-        //$fourBytes[$k] = $v;
-        //}
-
-
-        // creo un array con tutti i caratteri UTF-8 che utilizzo
-        //$utf8 = array_keys($this->usedChars);
-
-        // creo il corrispondente array utf-16
-        //$utf16 = mb_convert_encoding($utf8, 'UTF-16BE', 'UTF-8');
-
-        // creo un array con tutti i surrogate pairs (utf16 a 4 byte)
-        //$fourBytes = array_filter($utf16, fn(string $char): bool => strlen($char) === 4);
-
-        // creo un array con in chiave tutti gli utf16 standard
-
-
-
-        // 1. Converti tutto l'array in byte grezzi UTF-16BE in un colpo solo
-        //$utf16 = array_combine($chars, mb_convert_encoding($chars, 'UTF-16BE', 'UTF-8'));
-
-        //array_map
-
-        //array_walk
-
-
-
-        //print_r($utf16);
-        //die;
-
-        /*
-// 2. Estrai i byte come numeri interi senza segno (Big Endian)
-$intArray = array_map(function (string $bytes): int {
-    // 'n' legge un intero a 16 bit Big Endian (2 byte)
-    // 'N' legge un intero a 32 bit Big Endian (4 byte, per le emoji)
-    $format = strlen($bytes) === 2 ? 'n' : 'N';
-    return unpack($format, $bytes)[1];
-}, $utf16Array);
-
-// 3. Crea l'array associativo finale
-$result = array_combine($chars, $intArray);
-
-print_r($result);
-
-$utf16_string = mb_convert_encoding($utf8_string, 'UTF-16', 'UTF-8');
-*/
-
         // verifico se il font può essere ridotto
         if ($this->canShrink()) {
             print 'Posso shrinkare' . PHP_EOL;
-            ksort($this->usedChars);
+
+            // ordino i font in base al loro valore utf-16
+            $caratteri = array_keys($this->usedChars);
+            $chiavi16 = mb_convert_encoding($caratteri, 'UTF-16BE', 'UTF-8');
+            array_multisort($chiavi16, SORT_ASC, SORT_STRING, $caratteri);
+
+            // il primo indice deve essere 1... zero è il carattere mancante
             $i = 0;
-            foreach ($this->usedChars as $ch => &$x) {
-                $x = ++$i;
-            };
+            $this->usedChars = [];
+            foreach ($caratteri as $c)
+                $this->usedChars[$c] = pack('n', ++$i);
         } else {
             // se il font non può essere ridotto, verifico che i glifi che mi servono siano tutti in posizione inferiore a 65536
             print 'Non posso shrinkare' . PHP_EOL;
@@ -548,15 +461,6 @@ $utf16_string = mb_convert_encoding($utf8_string, 'UTF-16', 'UTF-8');
         $this->encoding = 'Identity-H';
     }
 
-    //private function encodeOneByte(string $text, array $conversion): string
-    //{
-    //    // la stringa che viene passata a questa funzione è sempre utf8
-    //    $out = '';
-    //    foreach (mb_str_split($text) as $char)
-    //        $out .= $conversion[$char] ?? '?';
-    //    return $out;
-    //}
-
     public function encodeString(string $text): string
     {
         // se non ho già calcolato l'encoding d'uscita, lo faccio ora
@@ -565,10 +469,6 @@ $utf16_string = mb_convert_encoding($utf8_string, 'UTF-16', 'UTF-8');
 
         if ($this->encoding === 'ASCII' || $this->encoding === 'SYMBOLIC')
             return $text;
-
-        //if (array_key_exists($this->encoding, static::encodeOneByte))
-        //    return $this->encodeOneByte($text, static::encodeOneByte[$this->encoding]);
-        //throw new PDFException('TODO: gestire la codifica UTF-16BE.');
 
         $out = '';
         foreach (mb_str_split($text) as $char)

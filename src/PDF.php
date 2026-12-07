@@ -5,6 +5,7 @@ namespace Boajr\PDF;
 use Boajr\PDF\Objects\CatalogDictionary;
 use Boajr\PDF\Objects\DocumentInformationDictionary;
 use Boajr\PDF\Objects\Entry;
+use Boajr\PDF\Objects\FontDictionary_ToUnicodeCMapStream;
 use Boajr\PDF\Objects\InternalState;
 use Boajr\PDF\Objects\PageDictionary;
 use Boajr\PDF\Objects\PagesDictionary;
@@ -20,6 +21,7 @@ class PDF implements Stringable
 {
     public static bool $NoUnexpectedEntryError = true;
     public static bool $NoCantEmbedFontError = true;
+    public static bool $NoStreamCompression = false;
     public static bool $NoFontShrink = false;
     public static bool $ForceFontShrink = false;
 
@@ -390,6 +392,9 @@ class PDF implements Stringable
 
         // riduce la dimensione delle risorse accorpando quelle uguali
         $this->internalState->shrinkResources();
+
+        // azzera il conteggio delle CMap ToUnicode 
+        FontDictionary_ToUnicodeCMapStream::resetCMapCounter();
 
         // crea la lista di tutti gli oggetti da includere nel pdf
         $objs = [];

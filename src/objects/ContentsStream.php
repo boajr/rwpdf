@@ -401,11 +401,6 @@ class ContentsStream extends Stream
             }
         }
 
-        // comprime lo stream
-        //$this->Filter = 'FlateDecode';
-        //$data = zlib_encode($data, ZLIB_ENCODING_DEFLATE);
-        $this->Length = strlen($data);
-
         return $data;
     }
 }

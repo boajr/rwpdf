@@ -3,7 +3,7 @@
 namespace Boajr\PDF\Objects;
 
 use Boajr\PDF\Parser\PDFObjectDictionary;
-
+use Boajr\PDF\PDF;
 
 /**
  * Classe che rappresenta un generico stream, come specificato a pagina 32 del file ISO_32000-2-2020_sponsored.pdf. Se 
@@ -25,21 +25,20 @@ class Stream extends BaseDictionary
 
     protected function get_stream_data(int $ver): string
     {
-        // comprime lo stream se non lo è già
-        //if (!$this->Filter) {
-        //    $this->Filter = 'FlateDecode';
-        //    $data = zlib_encode($this->data, ZLIB_ENCODING_DEFLATE);
-        //    $this->Length = strlen($data);
-        //} else {
-        $data = $this->data;
-        //}
-
-        return $data;
+        return $this->data;
     }
 
     public function getInlineObject(int $ver): string
     {
-        $data = $this->get_stream_data($ver);
+        // comprime lo stream se non lo è già
+        if (!PDF::$NoStreamCompression && !$this->Filter) {
+            $this->Filter = 'FlateDecode';
+            $data = zlib_encode($this->get_stream_data($ver), ZLIB_ENCODING_DEFLATE);
+        } else {
+            $data = $this->get_stream_data($ver);
+        }
+        $this->Length = strlen($data);
+
         return parent::getInlineObject($ver) . "stream\r\n" . $data . "\r\nendstream";
     }
 
